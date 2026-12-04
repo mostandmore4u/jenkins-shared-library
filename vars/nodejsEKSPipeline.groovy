@@ -6,7 +6,6 @@ def call (Map configMap){
             } 
         }
         environment {
-            def appVersion = ""
             acc_id = "722741356463"
             project = configMap.get("project")
             component = configMap.get("component")
