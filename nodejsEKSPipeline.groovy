@@ -30,6 +30,7 @@ def call (){
                         // Extract the version property
                         env.appVersion = packageJson.version
                         echo "The application version is: ${env.appVersion}"
+                        printenv | sort
                     }
                 }
             }
