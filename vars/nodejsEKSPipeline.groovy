@@ -6,9 +6,11 @@ def call (Map configMap){
             } 
         }
         environment {
+            def appVersion = ""
             acc_id = "722741356463"
             project = configMap.get("project")
             component = configMap.get("component")
+            org = "mostandmore4u"
         }
         options {
             disableConcurrentBuilds()
@@ -79,7 +81,7 @@ def call (Map configMap){
                     withCredentials([string(credentialsId: 'github-token', variable: 'GITHUB_TOKEN')]) {
                         sh '''
                             set +x
-                            HTTP_CODE=$(curl -sS -L -o dependabot-alerts.json -w "%{http_code}" -H "Accept: application/vnd.github+json" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-GitHub-Api-Version: 2026-03-10" "https://api.github.com/repos/mostandmore4u/catalogue/dependabot/alerts?state=open&severity=high,critical&per_page=100")
+                            HTTP_CODE=$(curl -sS -L -o dependabot-alerts.json -w "%{http_code}" -H "Accept: application/vnd.github+json" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-GitHub-Api-Version: 2026-03-10" "https://api.github.com/repos/${org}/${component}/dependabot/alerts?state=open&severity=high,critical&per_page=100")
                             if [ "$HTTP_CODE" != "200" ]; then
                                 echo "GitHub API returned HTTP $HTTP_CODE - cannot verify Dependabot alerts"
                                 cat dependabot-alerts.json
