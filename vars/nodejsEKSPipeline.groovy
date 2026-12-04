@@ -1,4 +1,4 @@
-def call (){
+def call (Map configMap){
     pipeline {
         agent { 
             node { 
@@ -7,8 +7,8 @@ def call (){
         }
         environment {
             acc_id = "722741356463"
-            project = "roboshop"
-            component = "catalogue"
+            project = configMap.get("project")
+            component = configMap.get("component")
         }
         options {
             disableConcurrentBuilds()
