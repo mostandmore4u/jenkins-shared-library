@@ -43,17 +43,25 @@ def call (Map configMap){
                     } 
                 }
             }
+             // this command gives us coverage report and test cases report, sonarqube access this to check quality gate
             stage('Unit tests') {
                 steps {
-                    script{
-                        sh """
-                            npm test
-                        """
-                    }
+                    script {
+                        try{
+                            sh """
+                                npm test
+                            """
+                            updateCommitStatus("success", "unit tests are successful", "unit-tests")
+                        }
+                        catch(Exception e){
+                            updateCommitStatus("failiure", "unit tests are failed", "unit-tests")
+                        }
+                    } 
                 }
             }
             stage('SonarQube Analysis') {
                 steps {
+                    // 'My SonarQube Server' must match the name configured in Jenkins System Settings
                     script {
                         def scannerHome = tool 'sonar-8'
                         echo "Scanner home: ${scannerHome}"
