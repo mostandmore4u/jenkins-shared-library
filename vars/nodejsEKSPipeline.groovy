@@ -213,7 +213,7 @@ def call (Map configMap){
                             utils.updateCommitStatus("failure", "Trivy scan failed", "trivy-scan")
                             error "Trivy found HIGH/CRITICAL issues in Dockerfile and/or OS packages. Failing pipeline."
                         }
-                        esle {
+                        else {
                             utils.updateCommitStatus("success", "Trivy scan successful", "trivy-scan")
                         }
                     }
