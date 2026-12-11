@@ -87,7 +87,7 @@ def call (Map configMap){
                     }
                 }
             }
-/*             stage('Dependabot Alerts') {
+            stage('Dependabot Alerts') {
                 steps {
                     withCredentials([string(credentialsId: 'github-token', variable: 'GITHUB_TOKEN')]) {
                         sh '''
@@ -112,39 +112,15 @@ def call (Map configMap){
                             '
                         '''
                     }
-                }
-            } */
-             stage('Check Dependabot Alerts') {
-                steps {
-                    withCredentials([string(credentialsId: 'github-token', variable: 'GH_TOKEN')]) {
-                        sh '''
-                            set -e
 
-                            REPO="${org}/${component}"
-
-                            curl -s -L \
-                            -H "Accept: application/vnd.github+json" \
-                            -H "Authorization: Bearer ${GH_TOKEN}" \
-                            -H "X-GitHub-Api-Version: 2026-03-10" \
-                            "https://api.github.com/repos/${REPO}/dependabot/alerts?state=open" \
-                            -o alerts.json
-
-                            echo "---- Open Dependabot Alerts ----"
-                            jq -r '.[] | "\\(.number)\\t\\(.security_vulnerability.severity)\\t\\(.dependency.package.name)\\t\\(.security_advisory.ghsa_id)"' alerts.json
-
-                            HIGH_CRITICAL_COUNT=$(jq '[.[] | select(.security_vulnerability.severity == "high" or .security_vulnerability.severity == "critical")] | length' alerts.json)
-
-                            echo "High/Critical alert count: ${HIGH_CRITICAL_COUNT}"
-
-                            if [ "$HIGH_CRITICAL_COUNT" -gt 0 ]; then
-                                echo "❌ Found ${HIGH_CRITICAL_COUNT} High/Critical severity dependency alert(s). Failing build."
-                                utils.updateCommitStatus("failure", "library scan failed", "library-scan")
-                                exit 1
-                            else
-                                echo "✅ No High/Critical dependency alerts found."
-                                utils.updateCommitStatus("success", "library scan success", "library-scan")
-                            fi
-                        '''
+                    if (status == 0) {
+                        utils.updateCommitStatus("success", "library scan success", "library-scan")
+                    } else if (status == 1) {
+                        utils.updateCommitStatus("failure", "library scan failed: high/critical alerts", "library-scan")
+                        error("Dependabot: open high/critical alerts found")
+                    } else {
+                        utils.updateCommitStatus("error", "library scan could not run", "library-scan")
+                        error("Dependabot check could not run (exit code ${status}), see log above")
                     }
                 }
             }
@@ -158,7 +134,6 @@ def call (Map configMap){
                                 docker build -t ${acc_id}.dkr.ecr.us-east-1.amazonaws.com/${project}/${component}:${env.appVersion} .
                             """
                         }
-                        
                     }
                 }
             }
