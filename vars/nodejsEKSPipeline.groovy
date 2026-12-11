@@ -194,7 +194,11 @@ def call (Map configMap){
                         )
 
                         if (dockerfileScan != 0 || imageScan != 0) {
+                            utils.updateCommitStatus("failure", "Trivy scan failed", "trivy-scan")
                             error "Trivy found HIGH/CRITICAL issues in Dockerfile and/or OS packages. Failing pipeline."
+                        }
+                        esle {
+                            utils.updateCommitStatus("success", "Trivy scan successful", "trivy-scan")
                         }
                     }
                 }
