@@ -242,8 +242,8 @@ def call (Map configMap){
             }
             stage('Deploy') {
                 steps {
-                    try {
-                        script {
+                    script {
+                        try {
                         withAWS(credentials: 'aws-creds', region: 'us-east-1') {
                             sh """
                                 aws eks update-kubeconfig --region us-east-1 --name roboshop
