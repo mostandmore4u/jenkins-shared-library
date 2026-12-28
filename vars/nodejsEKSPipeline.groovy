@@ -1,207 +1,390 @@
-def call (Map configMap){
+
+def call(Map configMap) {
     pipeline {
-        agent { 
-            node { 
-                label 'ROBOSHOP' 
-            } 
+        agent {
+            node {
+                label 'ROBOSHOP'
+            }
         }
+
         environment {
             acc_id = "722741356463"
             project = configMap.get("project")
             component = configMap.get("component")
             org = "mostandmore4u"
         }
+
         options {
             disableConcurrentBuilds()
             timeout(time: 15, unit: 'MINUTES')
         }
-        /* parameters {
-            string(name: 'PERSON', defaultValue: 'Mr Jenkins', description: 'Who should I say hello to?')
-            text(name: 'BIOGRAPHY', defaultValue: '', description: 'Enter some information about the person')
-            booleanParam(name: 'DEPLOY', defaultValue: true, description: 'Toggle this value')
-            choice(name: 'CHOICE', choices: ['One', 'Two', 'Three'], description: 'Pick something')
-            password(name: 'PASSWORD', defaultValue: 'SECRET', description: 'Enter a password')
-        } */
-        // Build
+
         stages {
-            stage('Read version'){
-                steps{
+
+            // ==========================================
+            // READ APPLICATION VERSION
+            // ==========================================
+
+            stage('Read version') {
+                steps {
                     script {
                         def packageJson = readJSON file: 'package.json'
+
                         // Extract the version property
                         env.appVersion = packageJson.version
+
                         echo "The application version is: ${env.appVersion}"
                     }
                 }
             }
+
+            // ==========================================
+            // INSTALL DEPENDENCIES
+            // ==========================================
+
             stage('Install Dependencies') {
                 steps {
                     script {
-                        sh """
-                            npm install
-                        """
-                    } 
+
+                        // CHANGE 1:
+                        // Use npm ci when package-lock.json exists.
+                        // This ensures reproducible dependency installation.
+                        // Retain npm install for existing components
+                        // that do not have a committed lockfile.
+
+                        sh '''
+                            set -e
+
+                            if [ -f package-lock.json ]; then
+                                echo "Lockfile found. Running npm ci"
+                                npm ci
+                            else
+                                echo "Lockfile not found. Running npm install"
+                                npm install
+                            fi
+                        '''
+                    }
                 }
             }
-             // this command gives us coverage report and test cases report, sonarqube access this to check quality gate
+
+            // ==========================================
+            // UNIT TESTS
+            // ==========================================
+
+            // This command generates coverage and test reports.
+            // SonarQube can use these reports for quality analysis.
+
             stage('Unit tests') {
                 steps {
                     script {
-                        try{
+                        try {
                             sh """
                                 npm test
                             """
-                            utils.updateCommitStatus("success", "unit tests are successful", "unit-tests")
+
+                            utils.updateCommitStatus(
+                                "success",
+                                "unit tests are successful",
+                                "unit-tests"
+                            )
                         }
-                        catch(Exception e){
-                            utils.updateCommitStatus("failiure", "unit tests are failed", "unit-tests")
+                        catch (Exception e) {
+
+                            // CHANGE 2:
+                            // Corrected "failiure" to "failure".
+
+                            utils.updateCommitStatus(
+                                "failure",
+                                "unit tests are failed",
+                                "unit-tests"
+                            )
+
+                            // CHANGE 3:
+                            // Stop the pipeline when unit tests fail.
+
+                            throw e
                         }
-                    } 
+                    }
                 }
             }
+
+            // ==========================================
+            // SONARQUBE ANALYSIS
+            // ==========================================
+
             stage('SonarQube Analysis') {
                 steps {
-                    // 'My SonarQube Server' must match the name configured in Jenkins System Settings
-                    /* script {
+
+                    // Original SonarQube configuration retained.
+                    // 'sonar-server' must match Jenkins configuration.
+
+                    /*
+                    script {
                         def scannerHome = tool 'sonar-8'
+
                         echo "Scanner home: ${scannerHome}"
+
                         withSonarQubeEnv('sonar-server') {
                             sh "${scannerHome}/bin/sonar-scanner"
                         }
-                    } */
+                    }
+                    */
+
+                    // Existing dummy SonarQube stage retained.
+
                     script {
                         sh """
-                        echo "sonarqube analysis done"
+                            echo "sonarqube analysis done"
                         """
                     }
                 }
             }
+
+            // ==========================================
+            // SONARQUBE QUALITY GATE
+            // ==========================================
+
             stage('SonarQube Quality Gate') {
                 steps {
                     timeout(time: 10, unit: 'MINUTES') {
                         script {
-                             //def qg = waitForQualityGate() // Pauses pipeline
-                             def qg = "OK"
-                            //if (qg.status != 'OK') 
-                            if (qg != 'OK'){
-                                utils.updateCommitStatus("failure", "sonar scan are failed", "sonar-scan")
-                                error "Pipeline aborted: ${qg.status}"
+
+                            // Original dummy quality gate retained.
+                            // def qg = waitForQualityGate()
+
+                            def qg = "OK"
+
+                            // if (qg.status != 'OK')
+
+                            if (qg != 'OK') {
+                                utils.updateCommitStatus(
+                                    "failure",
+                                    "sonar scan are failed",
+                                    "sonar-scan"
+                                )
+
+                                error "Pipeline aborted: ${qg}"
                             }
-                           else{
-                                utils.updateCommitStatus("success", "sonar scan are successful", "sonar-scan")
-                            } 
+                            else {
+                                utils.updateCommitStatus(
+                                    "success",
+                                    "sonar scan are successful",
+                                    "sonar-scan"
+                                )
+                            }
                         }
                     }
                 }
             }
+
+            // ==========================================
+            // DEPENDENCY SECURITY CHECK
+            // ==========================================
+
             stage('Check Dependabot Alerts') {
                 steps {
-                    script{
-                        try{
-                            withCredentials([string(credentialsId: 'github-token', variable: 'GH_TOKEN')]) {
-                            
-                                sh '''
-                                    set -e
-
-                                    REPO="${org}/${component}"
-
-                                    curl -s -L \
-                                    -H "Accept: application/vnd.github+json" \
-                                    -H "Authorization: Bearer ${GH_TOKEN}" \
-                                    -H "X-GitHub-Api-Version: 2026-03-10" \
-                                    "https://api.github.com/repos/${REPO}/dependabot/alerts?state=open" \
-                                    -o alerts.json
-
-                                    echo "---- Open Dependabot Alerts ----"
-                                    jq -r '.[] | "\\(.number)\\t\\(.security_vulnerability.severity)\\t\\(.dependency.package.name)\\t\\(.security_advisory.ghsa_id)"' alerts.json
-
-                                    HIGH_CRITICAL_COUNT=$(jq '[.[] | select(.security_vulnerability.severity == "high" or .security_vulnerability.severity == "critical")] | length' alerts.json)
-
-                                    echo "High/Critical alert count: ${HIGH_CRITICAL_COUNT}"
-
-                                    if [ "$HIGH_CRITICAL_COUNT" -gt 0 ]; then
-                                        echo "❌ Found ${HIGH_CRITICAL_COUNT} High/Critical severity dependency alert(s). Failing build."
-                                        
-                                        exit 1
-                                    else
-                                        echo "✅ No High/Critical dependency alerts found."  
-                                    fi
-                                '''
-                                utils.updateCommitStatus("success", "library scan success", "library-scan")
-                            
-                            }
-                        }
-                        catch (Exception e){
-                                utils.updateCommitStatus("failure", "library scan failed", "library-scan")
-                                throw e
-                        }
-                    } 
-                }
-            }
- /*            stage('Dependabot Alerts') {
-                steps {
                     script {
-                        def status = 0
-                        withCredentials([string(credentialsId: 'github-token', variable: 'GITHUB_TOKEN')]) {
-                            status = sh(returnStatus: true, script: '''
-                                set +x
-                                HTTP_CODE=$(curl -sS -L -o dependabot-alerts.json -w "%{http_code}" -H "Accept: application/vnd.github+json" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-GitHub-Api-Version: 2026-03-10" "https://api.github.com/repos/${org}/${component}/dependabot/alerts?state=open&severity=high,critical&per_page=100")
-                                if [ "$HTTP_CODE" != "200" ]; then
-                                    echo "GitHub API returned HTTP $HTTP_CODE - cannot verify Dependabot alerts"
-                                    cat dependabot-alerts.json
-                                    exit 2
-                                fi
-                                node -e '
-                                    const alerts = require("./dependabot-alerts.json");
-                                    if (!Array.isArray(alerts)) { console.error("Unexpected API response"); process.exit(2); }
-                                    const bad = alerts.filter(a => ["high", "critical"].includes(a.security_advisory.severity));
-                                    if (bad.length === 0) { console.log("No open high/critical Dependabot alerts"); process.exit(0); }
-                                    console.error(`Found ${bad.length} open high/critical Dependabot alert(s):`);
-                                    bad.forEach(a => {
-                                        const fix = a.security_vulnerability.first_patched_version ? a.security_vulnerability.first_patched_version.identifier : "none";
-                                        console.error(` - #${a.number} [${a.security_advisory.severity}] ${a.dependency.package.name} ${a.security_advisory.cve_id || a.security_advisory.ghsa_id} (fixed in ${fix}) ${a.html_url}`);
-                                    });
-                                    process.exit(1);
-                                '
-                            ''')
-                        }
+                        try {
 
-                        if (status == 0) {
-                            utils.updateCommitStatus("success", "library scan success", "library-scan")
-                        } else if (status == 1) {
-                            utils.updateCommitStatus("failure", "library scan failed: high/critical alerts", "library-scan")
-                            error("Dependabot: open high/critical alerts found")
-                        } else {
-                            utils.updateCommitStatus("error", "library scan could not run", "library-scan")
-                            error("Dependabot check could not run (exit code ${status}), see log above")
+                            // CHANGE 4:
+                            // Identify the current Jenkins multibranch
+                            // pipeline branch.
+
+                            def currentBranch = env.BRANCH_NAME
+
+                            if (!currentBranch?.trim()) {
+                                error "Unable to determine current Git branch"
+                            }
+
+                            echo "Current Git branch: ${currentBranch}"
+
+                            // CHANGE 5:
+                            // Run npm audit on the dependencies of
+                            // the currently checked-out branch.
+                            //
+                            // Applies to ALL branches.
+                            // Fail on HIGH or CRITICAL vulnerabilities.
+                            // Moderate and low findings remain visible.
+
+                            sh '''
+                                set -e
+
+                                echo "================================"
+                                echo "Current Branch Dependency Scan"
+                                echo "================================"
+
+                                npm audit --audit-level=high
+                            '''
+
+                            // CHANGE 6:
+                            // GitHub Dependabot alerts refer to the
+                            // repository's default branch.
+                            //
+                            // Run the additional Dependabot API check
+                            // only when building the main branch.
+                            //
+                            // Feature branches are still protected
+                            // by the npm audit security gate above.
+
+                            if (currentBranch == 'main') {
+
+                                echo "Main branch detected"
+                                echo "Running additional Dependabot check"
+
+                                withCredentials([
+                                    string(
+                                        credentialsId: 'github-token',
+                                        variable: 'GH_TOKEN'
+                                    )
+                                ]) {
+
+                                    sh '''
+                                        set -eu
+
+                                        REPO="${org}/${component}"
+
+                                        # CHANGE 7:
+                                        # Validate API responses and check
+                                        # every page of high/critical alerts.
+
+                                        ALERTS_FILE=$(mktemp)
+
+                                        trap 'rm -f "$ALERTS_FILE"' EXIT
+
+                                        PAGE=1
+                                        HIGH_CRITICAL_COUNT=0
+
+                                        echo "---- Open Dependabot Alerts ----"
+
+                                        while true; do
+
+                                            curl -fsSL \
+                                                -H "Accept: application/vnd.github+json" \
+                                                -H "Authorization: Bearer ${GH_TOKEN}" \
+                                                -H "X-GitHub-Api-Version: 2026-03-10" \
+                                                "https://api.github.com/repos/${REPO}/dependabot/alerts?state=open&severity=high,critical&per_page=100&page=${PAGE}" \
+                                                -o "$ALERTS_FILE"
+
+                                            jq -e 'type == "array"' \
+                                                "$ALERTS_FILE" > /dev/null
+
+                                            jq -r '.[] | [.number, .security_vulnerability.severity, .dependency.package.name, .security_advisory.ghsa_id] | @tsv' \
+                                                "$ALERTS_FILE"
+
+                                            PAGE_COUNT=$(jq 'length' "$ALERTS_FILE")
+
+                                            HIGH_CRITICAL_COUNT=$((HIGH_CRITICAL_COUNT + PAGE_COUNT))
+
+                                            if [ "$PAGE_COUNT" -lt 100 ]; then
+                                                break
+                                            fi
+
+                                            PAGE=$((PAGE + 1))
+
+                                        done
+
+                                        echo "High/Critical alert count: ${HIGH_CRITICAL_COUNT}"
+
+                                        if [ "$HIGH_CRITICAL_COUNT" -gt 0 ]; then
+
+                                            echo "Found HIGH/CRITICAL dependency alerts."
+                                            echo "Failing pipeline."
+
+                                            exit 1
+
+                                        else
+
+                                            echo "No HIGH/CRITICAL Dependabot alerts found."
+
+                                        fi
+                                    '''
+                                }
+                            }
+                            else {
+
+                                // Feature branches use the current
+                                // branch npm audit result instead of
+                                // unrelated default branch alerts.
+
+                                echo "Non-main branch: ${currentBranch}"
+                                echo "Current branch npm audit passed."
+                                echo "Default branch Dependabot check is not applicable."
+                            }
+
+                            // Existing GitHub commit status retained.
+
+                            utils.updateCommitStatus(
+                                "success",
+                                "library scan success",
+                                "library-scan"
+                            )
+                        }
+                        catch (Exception e) {
+
+                            utils.updateCommitStatus(
+                                "failure",
+                                "library scan failed",
+                                "library-scan"
+                            )
+
+                            throw e
                         }
                     }
                 }
-            } */
+            }
+
+            // ==========================================
+            // DOCKER BUILD
+            // ORIGINAL FUNCTIONALITY RETAINED
+            // ==========================================
+
             stage('Docker Build') {
                 steps {
                     script {
-                        // in this block we get aws authentication
+
+                        // AWS authentication
+
                         try {
-                            withAWS(credentials: 'aws-creds', region: 'us-east-1') {
+                            withAWS(
+                                credentials: 'aws-creds',
+                                region: 'us-east-1'
+                            ) {
                                 sh """
                                     aws ecr get-login-password --region us-east-1 | docker login --username AWS --password-stdin ${acc_id}.dkr.ecr.us-east-1.amazonaws.com
+
                                     docker build -t ${acc_id}.dkr.ecr.us-east-1.amazonaws.com/${project}/${component}:${env.appVersion} .
                                 """
                             }
-                            utils.updateCommitStatus("success", "image build successful", "build-image")
+
+                            utils.updateCommitStatus(
+                                "success",
+                                "image build successful",
+                                "build-image"
+                            )
                         }
-                        catch(Exception e){
-                            utils.updateCommitStatus("failure", "image build failed", "build-image")
+                        catch (Exception e) {
+
+                            utils.updateCommitStatus(
+                                "failure",
+                                "image build failed",
+                                "build-image"
+                            )
+
                             throw e
                         }
-                        
                     }
                 }
             }
+
+            // ==========================================
+            // TRIVY SECURITY SCAN
+            // ORIGINAL FUNCTIONALITY RETAINED
+            // ==========================================
+
             stage('Trivy Scan') {
                 steps {
                     script {
+
                         def dockerfileScan = sh(
                             script: """
                                 trivy config --exit-code 1 --severity HIGH,CRITICAL --format table ./Dockerfile
@@ -217,36 +400,75 @@ def call (Map configMap){
                         )
 
                         if (dockerfileScan != 0 || imageScan != 0) {
-                            utils.updateCommitStatus("failure", "Trivy scan failed", "trivy-scan")
+
+                            utils.updateCommitStatus(
+                                "failure",
+                                "Trivy scan failed",
+                                "trivy-scan"
+                            )
+
                             error "Trivy found HIGH/CRITICAL issues in Dockerfile and/or OS packages. Failing pipeline."
                         }
                         else {
-                            utils.updateCommitStatus("success", "Trivy scan successful", "trivy-scan")
+
+                            utils.updateCommitStatus(
+                                "success",
+                                "Trivy scan successful",
+                                "trivy-scan"
+                            )
                         }
                     }
                 }
             }
+
+            // ==========================================
+            // ECR IMAGE PUSH
+            // ORIGINAL FUNCTIONALITY RETAINED
+            // ==========================================
+
             stage('ECR Image push') {
                 steps {
                     script {
-                        // in this block we get aws authentication
+
+                        // AWS authentication
+
                         try {
-                            withAWS(credentials: 'aws-creds', region: 'us-east-1') {
+                            withAWS(
+                                credentials: 'aws-creds',
+                                region: 'us-east-1'
+                            ) {
                                 sh """
                                     aws ecr get-login-password --region us-east-1 | docker login --username AWS --password-stdin ${acc_id}.dkr.ecr.us-east-1.amazonaws.com
+
                                     docker push ${acc_id}.dkr.ecr.us-east-1.amazonaws.com/${project}/${component}:${appVersion}
                                 """
                             }
-                            utils.updateCommitStatus("success", "image push successful", "push-image")
+
+                            utils.updateCommitStatus(
+                                "success",
+                                "image push successful",
+                                "push-image"
+                            )
                         }
-                        catch(Exception e){
-                            utils.updateCommitStatus("failure", "image push failed", "push-image")
+                        catch (Exception e) {
+
+                            utils.updateCommitStatus(
+                                "failure",
+                                "image push failed",
+                                "push-image"
+                            )
+
                             throw e
                         }
-                        
                     }
                 }
             }
+
+            // ==========================================
+            // DEPLOYMENT
+            // ORIGINAL DUMMY STAGE RETAINED
+            // ==========================================
+
             stage('Deploy') {
                 steps {
                     script {
@@ -258,14 +480,21 @@ def call (Map configMap){
             }
         }
 
-        post { 
-            always { 
+        // ==========================================
+        // POST BUILD ACTIONS
+        // ORIGINAL FUNCTIONALITY RETAINED
+        // ==========================================
+
+        post {
+            always {
                 echo 'I will always say Hello again!'
             }
-            success { 
+
+            success {
                 echo 'I will run when success'
             }
-            failure { 
+
+            failure {
                 echo 'I will Run when it is failed'
             }
         }
