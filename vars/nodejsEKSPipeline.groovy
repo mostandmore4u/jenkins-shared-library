@@ -469,26 +469,19 @@ def call(Map configMap) {
             // ==========================================
 
             stage('Deploy') {
-              steps {
-                  script {
-                      try {
-                          withAWS(credentials: 'aws-creds', region: 'us-east-1') {
-                              sh """
-                                  aws eks update-kubeconfig --region us-east-1 --name roboshop
-
-                                  cd helm
-
-                                  helm upgrade --install ${component} . \
-                                  -f values-dev.yaml \
-                                  -n roboshop-dev \
-                                  --set-string deployment.imageVersion=${env.appVersion} \
-                                  --wait --timeout 5m
-
-                                  kubectl rollout status deployment/${component} -n roboshop-dev --timeout=2m
-                              """
-                          }
-                          utils.updateCommitStatus("success", "dev deploy success", "dev-deploy")
-                      }
+                steps {
+                    script {
+                        try {
+                            withAWS(credentials: 'aws-creds', region: 'us-east-1') {
+                                sh """
+                                    aws eks update-kubeconfig --region us-east-1 --name roboshop
+                                    cd helm
+                                    helm upgrade --install ${component} . -f values-dev.yaml --namespace roboshop-dev --set-string deployment.imageVersion=${env.appVersion} --wait --timeout 5m
+                                    kubectl rollout status deployment/${component} -n roboshop-dev --timeout=2m
+                                """
+                            }
+                            utils.updateCommitStatus("success", "dev deploy success", "dev-deploy")
+                        }
                         catch (Exception e) {
                             utils.updateCommitStatus("failure", "dev deploy failed", "dev-deploy")
                             throw e
@@ -496,25 +489,23 @@ def call(Map configMap) {
                     }
                 }
             }
-
+        } // End of stages
 
         // ==========================================
         // POST BUILD ACTIONS
         // ORIGINAL FUNCTIONALITY RETAINED
         // ==========================================
 
-          post {
-              always {
-                  echo 'I will always say Hello again!'
-              }
-
-              success {
-                  echo 'I will run when success'
-              }
-
-              failure {
-                  echo 'I will Run when it is failed'
-              }
+        post {
+            always {
+                echo 'I will always say Hello again!'
+            }
+            success {
+                echo 'I will run when success'
+            }
+            failure {
+                echo 'I will Run when it is failed'
+            }
         }
-    }
-  }
+    } // End of pipeline
+} // End of call
