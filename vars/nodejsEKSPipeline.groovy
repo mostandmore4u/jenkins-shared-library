@@ -466,19 +466,37 @@ def call(Map configMap) {
 
             // ==========================================
             // DEPLOYMENT
-            // ORIGINAL DUMMY STAGE RETAINED
             // ==========================================
 
-            stage('Deploy') {
+             stage('Deploy') {
                 steps {
                     script {
-                        sh """
-                            echo "Deploying"
-                        """
+                        try {
+                            withAWS(credentials: 'aws-creds', region: 'us-east-1') {
+                                sh """
+                                    aws eks update-kubeconfig --region us-east-1 --name roboshop
+
+                                    cd helm
+
+                                    helm upgrade --install ${component} . \
+                                    -f values-dev.yaml \
+                                    -n roboshop-dev \
+                                    --set-string deployment.imageVersion=${env.appVersion} \
+                                    --wait --timeout 5m
+
+                                    kubectl rollout status deployment/${component} -n roboshop-dev --timeout=2m
+                                """
+                            }
+                            utils.updateCommitStatus("success", "dev deploy success", "dev-deploy")
+                        }
+                        catch (Exception e) {
+                            utils.updateCommitStatus("failure", "dev deploy failed", "dev-deploy")
+                            throw e
+                        }
                     }
                 }
             }
-        }
+
 
         // ==========================================
         // POST BUILD ACTIONS
