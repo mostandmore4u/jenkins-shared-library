@@ -36,7 +36,7 @@ def call (Map configMap){
                     }
                 }
             }
-            stage('Deploy') {
+            stage('Dev Deploy') {
                 steps {
                     script {
                         try{
@@ -80,6 +80,19 @@ def call (Map configMap){
                     }
                 }
             }
+            stage('promote-image'){
+                steps{
+                    script{
+                        withAWS(credentials: 'aws-creds', region: 'us-east-1') {
+                            sh """
+                                docker pull ${acc_id}.dkr.ecr.us-east-1.amazonaws.com/${project}/${component}:${appVersion}
+                                docker tag ${acc_id}.dkr.ecr.us-east-1.amazonaws.com/${project}/${component}:${appVersion} ${acc_id}.dkr.ecr.us-east-1.amazonaws.com/${project}/${component}:${env.GIT_COMMIT}
+                                docker push ${acc_id}.dkr.ecr.us-east-1.amazonaws.com/${project}/${component}:${env.GIT_COMMIT}
+                            """
+                        }
+                    }
+                }
+            }
         }
 
         post { 
@@ -87,12 +100,12 @@ def call (Map configMap){
                 echo 'I will always say Hello again!'
             }
             success {
-                slackSend channel: '#jenkins-alerts-90s',
+                slackSend channel: '#jenkins-alerts',
                         color: 'good',
                         message: "SUCCESS: Job '${env.JOB_NAME}' (${env.BUILD_NUMBER}) [ <${env.BUILD_URL}|View Build> ]"
             }
             failure { 
-                slackSend channel: '#jenkins-alerts-90s',
+                slackSend channel: '#jenkins-alerts',
                       color: 'danger',
                       message: "FAILED: Job '${env.JOB_NAME}' (${env.BUILD_NUMBER}) [ <${env.BUILD_URL}|View Build> ]"
             }
