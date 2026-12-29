@@ -496,15 +496,19 @@ def call(Map configMap) {
         // ORIGINAL FUNCTIONALITY RETAINED
         // ==========================================
 
-        post {
-            always {
+        post { 
+            always { 
                 echo 'I will always say Hello again!'
             }
             success {
-                echo 'I will run when success'
+                slackSend channel: '#jenkins-alerts',
+                        color: 'good',
+                        message: "SUCCESS: Job '${env.JOB_NAME}' (${env.BUILD_NUMBER}) [ <${env.BUILD_URL}|View Build> ]"
             }
-            failure {
-                echo 'I will Run when it is failed'
+            failure { 
+                slackSend channel: '#jenkins-alerts',
+                      color: 'danger',
+                      message: "FAILED: Job '${env.JOB_NAME}' (${env.BUILD_NUMBER}) [ <${env.BUILD_URL}|View Build> ]"
             }
         }
     } // End of pipeline
