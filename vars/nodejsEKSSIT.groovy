@@ -1,3 +1,4 @@
+
 def call(Map configMap) {
     pipeline {
         agent {
@@ -71,13 +72,62 @@ def call(Map configMap) {
             stage('SIT Integration Tests') {
                 steps {
                     script {
-                        build job: 'ROBOSHOP/roboshop-integration-tests',
-                            wait: true,
-                            propagate: true,
-                            parameters: [
-                                string(name: 'NAMESPACE', value: 'roboshop-sit'),
-                                string(name: 'COMMIT_ID', value: params.IMAGE_TAG)
-                            ]
+                        withAWS(credentials: 'aws-creds', region: 'us-east-1') {
+                            sh """
+                                set -e
+
+                                aws eks update-kubeconfig \
+                                    --region us-east-1 \
+                                    --name roboshop
+
+                                TEST_POD="sit-integration-test-${env.BUILD_NUMBER}"
+
+                                cleanup() {
+                                    echo "Cleaning up test pod: \$TEST_POD"
+                                    kubectl delete pod "\$TEST_POD" \
+                                        -n ${namespace} \
+                                        --ignore-not-found=true \
+                                        --wait=true
+                                }
+
+                                trap cleanup EXIT
+
+                                echo "Creating temporary SIT test pod..."
+
+                                kubectl run "\$TEST_POD" \
+                                    --image=node:20 \
+                                    --namespace=${namespace} \
+                                    --restart=Never \
+                                    --command -- sleep 3600
+
+                                kubectl wait \
+                                    --for=condition=Ready \
+                                    pod/"\$TEST_POD" \
+                                    -n ${namespace} \
+                                    --timeout=120s
+
+                                echo "Running integration tests inside EKS..."
+
+                                kubectl exec "\$TEST_POD" \
+                                    -n ${namespace} -- bash -c '
+                                        set -e
+
+                                        git clone https://github.com/mostandmore4u/roboshop-integration-tests.git
+
+                                        cd roboshop-integration-tests
+
+                                        npm install
+
+                                        export CATALOGUE_URL=http://catalogue.roboshop-sit.svc.cluster.local:8080
+                                        export CART_URL=http://cart.roboshop-sit.svc.cluster.local:8080
+                                        export USER_URL=http://user.roboshop-sit.svc.cluster.local:8080
+                                        export SHIPPING_URL=http://shipping.roboshop-sit.svc.cluster.local:8080
+                                        export PAYMENT_URL=http://payment.roboshop-sit.svc.cluster.local:8080
+
+                                        npm test
+                                    '
+                            """
+                        }
                     }
                 }
             }
