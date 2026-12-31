@@ -93,6 +93,36 @@ def call (Map configMap){
                     }
                 }
             }
+
+            stage('Jira Update') {
+                steps {
+                    script {
+                        echo "Updating Jira issue ROBO123-1..."
+
+                        def response = jiraAddComment(
+                            site: 'roboshop-jira',
+                            idOrKey: 'ROBO123-1',
+                            input: [
+                                body: """Jenkins Pipeline Update
+
+            Project: RoboShop
+            Branch: ${env.BRANCH_NAME}
+            Build Number: ${env.BUILD_NUMBER}
+            Build Status: ${currentBuild.currentResult}
+            Jenkins Build URL: ${env.BUILD_URL}
+            """
+                            ]
+                        )
+
+                        if (!response.successful) {
+                            error "Failed to update Jira: ${response.message}"
+                        }
+
+                        echo "Jira updated successfully. HTTP Code: ${response.code}"
+                    }
+                }
+            }
+
         }
 
         post { 
