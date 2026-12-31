@@ -510,6 +510,13 @@ def call(Map configMap) {
                     }
                 }
             }
+            stage('Raise PR') {
+                steps {
+                    script {
+                        utils.createPullRequest('main')
+                    }
+                }
+            }
         } // End of stages
 
         // ==========================================
