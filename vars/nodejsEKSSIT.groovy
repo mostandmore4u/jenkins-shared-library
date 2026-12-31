@@ -10,7 +10,7 @@ def call(Map configMap) {
             string(
                 name: 'IMAGE_TAG',
                 defaultValue: '',
-                description: 'Enter the Catalogue image tag (Git commit SHA)'
+                description: 'Enter the Catalogue image Git commit SHA'
             )
         }
 
@@ -27,13 +27,21 @@ def call(Map configMap) {
         }
 
         stages {
+
             stage('Validate Image Tag') {
                 steps {
                     script {
                         if (!params.IMAGE_TAG?.trim()) {
-                            error 'IMAGE_TAG is required. Enter the Git commit SHA.'
+                            error 'IMAGE_TAG is required.'
                         }
                     }
+                }
+            }
+
+            stage('Checkout Catalogue') {
+                steps {
+                    git branch: 'main',
+                        url: 'https://github.com/mostandmore4u/catalogue.git'
                 }
             }
 
@@ -42,7 +50,9 @@ def call(Map configMap) {
                     script {
                         withAWS(credentials: 'aws-creds', region: 'us-east-1') {
                             sh """
-                                aws eks update-kubeconfig --region us-east-1 --name roboshop
+                                aws eks update-kubeconfig \
+                                    --region us-east-1 \
+                                    --name roboshop
 
                                 helm upgrade --install catalogue ./helm \
                                     -f ./helm/values-sit.yaml \
@@ -79,6 +89,7 @@ def call(Map configMap) {
                     color: 'good',
                     message: "SIT SUCCESS: ${env.JOB_NAME} #${env.BUILD_NUMBER} - ${env.BUILD_URL}"
             }
+
             failure {
                 slackSend channel: '#jenkins-alerts',
                     color: 'danger',
