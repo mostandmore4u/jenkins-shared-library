@@ -1,4 +1,50 @@
 
+def updateJiraStatus(String targetStatus) {
+    def issue = jiraGetIssue(
+        idOrKey: 'ROBO123-1',
+        site: 'roboshop-jira'
+    )
+
+    def currentStatus = issue.data?.fields?.status?.name
+
+    if (currentStatus == targetStatus) {
+        echo "Jira is already in ${targetStatus}"
+        return
+    }
+
+    def response = jiraGetIssueTransitions(
+        idOrKey: 'ROBO123-1',
+        site: 'roboshop-jira'
+    )
+
+    def availableTransitions = response.data.transitions
+
+    def selectedTransition = availableTransitions.find {
+        it.to?.name?.equalsIgnoreCase(targetStatus)
+    }
+
+    if (!selectedTransition) {
+        def available = availableTransitions.collect {
+            "${it.name} -> ${it.to?.name}"
+        }.join(', ')
+
+        error "No Jira transition to '${targetStatus}'. Available: ${available}"
+    }
+
+    jiraTransitionIssue(
+        idOrKey: 'ROBO123-1',
+        input: [
+            transition: [
+                id: selectedTransition.id.toString()
+            ]
+        ],
+        site: 'roboshop-jira'
+    )
+
+    echo "Jira status updated to ${targetStatus}"
+}
+
+
 def call(Map configMap) {
     pipeline {
         agent {
@@ -28,6 +74,13 @@ def call(Map configMap) {
         }
 
         stages {
+            stage('Update Jira - SIT In Progress') {
+                steps {
+                    script {
+                        updateJiraStatus('SIT In Progress')
+                    }
+                }
+            }
 
             stage('Validate Image Tag') {
                 steps {
@@ -135,12 +188,28 @@ def call(Map configMap) {
 
         post {
             success {
+                script {
+                    try {
+                        updateJiraStatus('SIT Done')
+                    } catch (e) {
+                        echo "WARNING: Jira success status update failed: ${e.message}"
+                    }
+                }
+
                 slackSend channel: '#jenkins-alerts',
                     color: 'good',
                     message: "SIT SUCCESS: ${env.JOB_NAME} #${env.BUILD_NUMBER} - ${env.BUILD_URL}"
             }
 
             failure {
+                script {
+                    try {
+                        updateJiraStatus('Trigger SIT')
+                    } catch (e) {
+                        echo "WARNING: Jira failure status update failed: ${e.message}"
+                    }
+                }
+
                 slackSend channel: '#jenkins-alerts',
                     color: 'danger',
                     message: "SIT FAILED: ${env.JOB_NAME} #${env.BUILD_NUMBER} - ${env.BUILD_URL}"

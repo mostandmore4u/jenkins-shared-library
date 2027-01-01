@@ -1,3 +1,50 @@
+
+def updateJiraStatus(String targetStatus) {
+    def issue = jiraGetIssue(
+        idOrKey: 'ROBO123-1',
+        site: 'roboshop-jira'
+    )
+
+    def currentStatus = issue.data?.fields?.status?.name
+
+    if (currentStatus == targetStatus) {
+        echo "Jira is already in ${targetStatus}"
+        return
+    }
+
+    def response = jiraGetIssueTransitions(
+        idOrKey: 'ROBO123-1',
+        site: 'roboshop-jira'
+    )
+
+    def availableTransitions = response.data.transitions
+
+    def selectedTransition = availableTransitions.find {
+        it.to?.name?.equalsIgnoreCase(targetStatus)
+    }
+
+    if (!selectedTransition) {
+        def available = availableTransitions.collect {
+            "${it.name} -> ${it.to?.name}"
+        }.join(', ')
+
+        error "No Jira transition to '${targetStatus}'. Available: ${available}"
+    }
+
+    jiraTransitionIssue(
+        idOrKey: 'ROBO123-1',
+        input: [
+            transition: [
+                id: selectedTransition.id.toString()
+            ]
+        ],
+        site: 'roboshop-jira'
+    )
+
+    echo "Jira status updated to ${targetStatus}"
+}
+
+
 def call(Map configMap) {
     pipeline {
         agent {
@@ -34,6 +81,14 @@ def call(Map configMap) {
                         if (!params.IMAGE_TAG?.trim()) {
                             error 'IMAGE_TAG is required.'
                         }
+                    }
+                }
+            }
+
+            stage('Update Jira - UAT In Progress') {
+                steps {
+                    script {
+                        updateJiraStatus('UAT In Progress')
                     }
                 }
             }
@@ -85,12 +140,28 @@ def call(Map configMap) {
 
         post {
             success {
+                script {
+                    try {
+                        updateJiraStatus('UAT Done')
+                    } catch (e) {
+                        echo "WARNING: Jira UAT success update failed: ${e.message}"
+                    }
+                }
+
                 slackSend channel: '#jenkins-alerts',
                     color: 'good',
                     message: "UAT SUCCESS: ${env.JOB_NAME} #${env.BUILD_NUMBER} - ${env.BUILD_URL}"
             }
 
             failure {
+                script {
+                    try {
+                        updateJiraStatus('Trigger UAT')
+                    } catch (e) {
+                        echo "WARNING: Jira UAT failure update failed: ${e.message}"
+                    }
+                }
+
                 slackSend channel: '#jenkins-alerts',
                     color: 'danger',
                     message: "UAT FAILED: ${env.JOB_NAME} #${env.BUILD_NUMBER} - ${env.BUILD_URL}"
